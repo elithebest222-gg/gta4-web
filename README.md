@@ -28,7 +28,7 @@ The first start installs the game into the browser, which takes a few minutes an
 **Saves** live in your browser. Back them up from the hub's *Saves* page (*Download Saves*), and bring 360 saves over with *Import Xbox 360 Saves*.
 
 ### Or play it from GitHub Pages (bring your own disc)
-The same game can be put on GitHub Pages, with no Python and no download for the player: they open the page in Chrome or Edge and pick **their own** disc image and Title Update 8 with the page's *Choose…* buttons. The files are read straight from their disk by the page (a service worker, [`web/scripts/sw.js`](web/scripts/sw.js), answers the engine's disc reads from them) and are never uploaded. The first start installs into the browser as above; after that *Play* works without picking them again, and Chrome and Edge remember the picked files for next time.
+The same game can be put on GitHub Pages, with no Python and no download for the player: they open the page in Chrome or Edge and pick **their own** disc image and Title Update 8 with the page's *Choose…* buttons, as they are or zipped (one zip each, or both in one). The files are read straight from their disk by the page (a service worker, [`web/scripts/sw.js`](web/scripts/sw.js), answers the engine's disc reads from them) and are never uploaded. The first start installs into the browser as above; after that *Play* works without picking them again, and Chrome and Edge remember the picked files for next time.
 
 To put it up from your fork:
 1. **Settings → Pages → Source: GitHub Actions.**

@@ -143,12 +143,12 @@
     <div class="file">
       <b>Disc image (.iso)</b>
       <button type="button" id="pick-iso">Choose…</button>
-      <small id="iso-state">Grand Theft Auto IV (USA) (En,Fr,De,Es,It).iso, 7,835,492,352 bytes</small>
+      <small id="iso-state">Grand Theft Auto IV (USA) (En,Fr,De,Es,It).iso, 7,835,492,352 bytes (or a .zip with it in)</small>
     </div>
     <div class="file">
       <b>Title Update 8</b>
       <button type="button" id="pick-tu8">Choose…</button>
-      <small id="tu8-state">TU_1A581VI_000000K000000.0000000000205, 3,715,072 bytes</small>
+      <small id="tu8-state">TU_1A581VI_000000K000000.0000000000205, 3,715,072 bytes (or a .zip with it in)</small>
     </div>
     <div class="note" id="setup-note">The first start installs the game into this browser: a few minutes, and
       about 8 GB of space. After that it starts in seconds.</div>
@@ -211,12 +211,12 @@
     };
 
     const size = n => n.toLocaleString('en-US');
-    const show = (key, file, rememberedName) => {
+    const show = (key, file, rememberedName, from) => {
       const state = $(key + '-state'), want = key === 'iso' ? DISC_SIZE : UPDATE_SIZE;
       if (file) {
         const right = file.size === want;
         state.className = right ? 'ok' : 'warn';
-        state.textContent = `${file.name}, ${size(file.size)} bytes` +
+        state.textContent = `${file.name}${from ? ' (in ' + from + ')' : ''}, ${size(file.size)} bytes` +
           (right ? '' : key === 'iso'
             ? ` - the USA disc is ${size(want)} bytes: another edition or a bad rip may not work`
             : ` - Title Update 8 is ${size(want)} bytes`);
@@ -229,7 +229,7 @@
     const pick = key => new Promise(resolve => {
       if (window.showOpenFilePicker) {
         const types = key === 'iso'
-          ? [{ description: 'Xbox 360 disc image', accept: { 'application/octet-stream': ['.iso'] } }] : undefined;
+          ? [{ description: 'Xbox 360 disc image', accept: { 'application/octet-stream': ['.iso', '.zip'] } }] : undefined;
         window.showOpenFilePicker({ id: 'gta4-' + key, types, excludeAcceptAllOption: false })
           .then(async ([handle]) => {
             handles[key] = handle;
@@ -239,11 +239,109 @@
         return;
       }
       const input = $('pick-input');
-      input.accept = key === 'iso' ? '.iso' : '';
+      input.accept = key === 'iso' ? '.iso,.zip' : '';
       input.value = '';
       input.onchange = () => resolve(input.files[0] || null);
       input.click();
     });
+
+    // Zips: the disc image and Title Update 8 can come zipped, one zip each or
+    // both in one. ZIP64 is read (the disc is over 4 GB). A file stored as is
+    // (no compression) is used straight from the zip, without a copy; a
+    // compressed one is unpacked once: the Title Update in memory, the disc
+    // into this browser's storage (.web-unzipped, removed once the game is
+    // installed), as the engine reads the disc out of order.
+    const view = async (file, start, end) => new DataView(await file.slice(start, end).arrayBuffer());
+    const isZip = async file => file.size > 22 && (await view(file, 0, 4)).getUint32(0, true) === 0x04034b50;
+    async function zipEntries(file) {
+      const tailStart = Math.max(0, file.size - 65557), tail = await view(file, tailStart, file.size);
+      let eocd = -1;
+      for (let i = tail.byteLength - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+      if (eocd < 0) throw new Error("it isn't a zip file this page can read");
+      let count = tail.getUint16(eocd + 10, true), cdSize = tail.getUint32(eocd + 12, true);
+      let cdStart = tail.getUint32(eocd + 16, true);
+      if (count === 0xFFFF || cdSize === 0xFFFFFFFF || cdStart === 0xFFFFFFFF) {
+        const at = eocd - 20;
+        if (at < 0 || tail.getUint32(at, true) !== 0x07064b50) throw new Error('its ZIP64 record is missing');
+        const z = await view(file, Number(tail.getBigUint64(at + 8, true)), Number(tail.getBigUint64(at + 8, true)) + 56);
+        if (z.getUint32(0, true) !== 0x06064b50) throw new Error('its ZIP64 record is damaged');
+        count = Number(z.getBigUint64(32, true));
+        cdSize = Number(z.getBigUint64(40, true));
+        cdStart = Number(z.getBigUint64(48, true));
+      }
+      const cd = await view(file, cdStart, cdStart + cdSize), entries = [];
+      for (let at = 0, n = 0; n < count && at + 46 <= cd.byteLength; n++) {
+        if (cd.getUint32(at, true) !== 0x02014b50) throw new Error('its file list is damaged');
+        const flags = cd.getUint16(at + 8, true), method = cd.getUint16(at + 10, true);
+        let packed = cd.getUint32(at + 20, true), size = cd.getUint32(at + 24, true);
+        const nameLength = cd.getUint16(at + 28, true), extraLength = cd.getUint16(at + 30, true);
+        const commentLength = cd.getUint16(at + 32, true);
+        let local = cd.getUint32(at + 42, true);
+        const name = new TextDecoder().decode(new Uint8Array(cd.buffer, cd.byteOffset + at + 46, nameLength));
+        for (let e = at + 46 + nameLength, end = e + extraLength; e + 4 <= end;) {
+          const id = cd.getUint16(e, true), length = cd.getUint16(e + 2, true);
+          if (id === 0x0001) {
+            let v = e + 4;
+            if (size === 0xFFFFFFFF) { size = Number(cd.getBigUint64(v, true)); v += 8; }
+            if (packed === 0xFFFFFFFF) { packed = Number(cd.getBigUint64(v, true)); v += 8; }
+            if (local === 0xFFFFFFFF) { local = Number(cd.getBigUint64(v, true)); v += 8; }
+          }
+          e += 4 + length;
+        }
+        if (!name.endsWith('/')) entries.push({ name, base: name.split('/').pop(), method, flags, packed, size, local });
+        at += 46 + nameLength + extraLength + commentLength;
+      }
+      return entries;
+    }
+    async function unzipped(file, entry, progress) {
+      if (entry.flags & 1) throw new Error(`${entry.base} is password-protected in the zip`);
+      if (entry.method !== 0 && entry.method !== 8) throw new Error(`${entry.base} is packed in a way this page can't unzip (use plain zip, "Deflate" or "Store")`);
+      const header = await view(file, entry.local, entry.local + 30);
+      if (header.getUint32(0, true) !== 0x04034b50) throw new Error('the zip is damaged');
+      const start = entry.local + 30 + header.getUint16(26, true) + header.getUint16(28, true);
+      const data = file.slice(start, start + entry.packed);
+      if (entry.method === 0) return new File([data], entry.base);  // (stored: read straight from the zip)
+      let done = 0, shown = 0;
+      const counted = data.stream().pipeThrough(new DecompressionStream('deflate-raw')).pipeThrough(new TransformStream({
+        transform(chunk, out) {
+          done += chunk.length;
+          if (done - shown > 32 << 20 || done === entry.size) { shown = done; progress(done / entry.size); }
+          out.enqueue(chunk);
+        },
+      }));
+      if (entry.size < 256 << 20) return new File([await new Response(counted).blob()], entry.base);
+      const root = await navigator.storage.getDirectory();
+      const folder = await root.getDirectoryHandle('.web-unzipped', { create: true });
+      const handle = await folder.getFileHandle(entry.base.replace(/[^\w.() -]/g, '_'), { create: true });
+      const earlier = await handle.getFile();
+      if (earlier.size === entry.size) { counted.cancel().catch(() => {}); return new File([earlier], entry.base); }
+      await counted.pipeTo(await handle.createWritable());
+      return new File([await handle.getFile()], entry.base);
+    }
+    // A picked file for the disc or update slot: as it is, or what's in it
+    // when it's a zip (either file, both, wherever they are in it).
+    async function take(key, file, setBusy) {
+      if (!(await isZip(file))) { picked[key] = file; show(key, file); return [key]; }
+      setBusy(key, `Reading ${file.name}…`);
+      const entries = await zipEntries(file);
+      const found = {
+        iso: entries.filter(e => /\.iso$/i.test(e.base)).sort((a, b) => b.size - a.size)[0],
+        tu8: entries.find(e => /^TU_/i.test(e.base)) || entries.find(e => e.size === UPDATE_SIZE),
+      };
+      if (!found[key]) {
+        throw new Error(`${file.name} has no ${key === 'iso' ? '.iso disc image' : 'Title Update (TU_...)'} in it`);
+      }
+      const got = [];
+      for (const k of [key, key === 'iso' ? 'tu8' : 'iso']) {
+        if (!found[k]) continue;
+        const what = found[k].method === 0 ? 'Reading' : 'Unzipping';
+        setBusy(k, `${what} ${found[k].base} from ${file.name}…`);
+        picked[k] = await unzipped(file, found[k], f => setBusy(k, `Unzipping ${found[k].base}: ${Math.floor(f * 100)}%`));
+        show(k, picked[k], null, file.name);
+        got.push(k);
+      }
+      return got;
+    }
 
     // Hands the files to the service worker; resolves once it has them.
     const handOver = () => new Promise(resolve => {
@@ -301,6 +399,8 @@
       show('tu8', null, handles.tu8 && handles.tu8.name);
       const note = $('setup-note'), play = $('play-button');
       if (isInstalled) {
+        // (a disc unzipped for the install is no longer needed)
+        navigator.storage.getDirectory().then(root => root.removeEntry('.web-unzipped', { recursive: true })).catch(() => {});
         note.className = 'note';
         note.textContent = 'GTA IV is already installed in this browser: you can play without picking the files again.';
       } else if (navigator.storage && navigator.storage.estimate) {
@@ -311,15 +411,33 @@
             `${((quota - usage) / 1e9).toFixed(1)} GB. Free some disk space if the install fails.`;
         }
       }
+      let busy = false;
       const update = () => {
-        play.disabled = !isInstalled && !((picked.iso || handles.iso) && (picked.tu8 || handles.tu8));
+        play.disabled = busy || (!isInstalled && !((picked.iso || handles.iso) && (picked.tu8 || handles.tu8)));
+        for (const key of ['iso', 'tu8']) $('pick-' + key).disabled = busy;
+      };
+      const setBusy = (key, text) => { const state = $(key + '-state'); state.className = ''; state.textContent = text; };
+      const failed = (key, e) => {
+        const state = $(key + '-state');
+        state.className = 'warn';
+        state.textContent = (e && e.message || String(e)) +
+          (e && e.name === 'QuotaExceededError' ? ': not enough space to unzip it. Unzip it yourself and pick the .iso.' : '');
       };
       for (const key of ['iso', 'tu8']) {
         $('pick-' + key).onclick = async () => {
           const file = await pick(key);
           if (!file) return;
-          picked[key] = file;
-          show(key, file);
+          busy = true;
+          update();
+          try {
+            // (a zip with both files fills both, and is remembered for both)
+            const got = await take(key, file, setBusy);
+            for (const k of got) if (k !== key && handles[key]) { handles[k] = handles[key]; remember(k, handles[key]); }
+          } catch (e) {
+            picked[key] = null;
+            failed(key, e);
+          }
+          busy = false;
           update();
         };
       }
@@ -335,9 +453,12 @@
             try {
               if ((await handles[key].queryPermission({ mode: 'read' })) !== 'granted' &&
                   (await handles[key].requestPermission({ mode: 'read' })) !== 'granted') continue;
-              picked[key] = await handles[key].getFile();
-              show(key, picked[key]);
-            } catch (e) {}
+              busy = true;
+              await take(key, await handles[key].getFile(), setBusy);
+            } catch (e) {
+              failed(key, e);
+            }
+            busy = false;
           }
           if (!isInstalled && !(picked.iso && picked.tu8)) {
             note.className = 'note err';
