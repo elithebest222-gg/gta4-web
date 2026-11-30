@@ -28,6 +28,14 @@
 <button id="copy">Copy results</button>
 <pre id="ua"></pre>
 <script>
+// (on a static host such as GitHub Pages, cross-origin isolation comes from
+// the game page's service worker, sw.js: put it in charge, reloading once)
+if (!self.crossOriginIsolated && window.isSecureContext && navigator.serviceWorker &&
+    !sessionStorage.getItem('gta4-check-reload')) {
+  navigator.serviceWorker.register('sw.js', { scope: './' })
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => { sessionStorage.setItem('gta4-check-reload', '1'); location.reload(); }, () => {});
+}
 const rows = document.getElementById('rows'), results = [];
 const add = (name, state, detail) => {
   results.push(`${state === 'ok' ? 'OK  ' : state === 'bad' ? 'FAIL' : 'WARN'} ${name}: ${detail}`);

@@ -29,9 +29,9 @@
      how far along, and a note when it goes quiet - in the hub's condensed
      type (the PS5 hub's fonts and art, /app0), white on the art. */
   @font-face { font-family: 'Heros Condensed'; font-weight: 700;
-               src: url('/app0/fonts/texgyreheroscn-bold.otf') format('opentype'); }
+               src: url('app0/fonts/texgyreheroscn-bold.otf') format('opentype'); }
   @font-face { font-family: 'Heros Condensed'; font-weight: 400;
-               src: url('/app0/fonts/texgyreheroscn-regular.otf') format('opentype'); }
+               src: url('app0/fonts/texgyreheroscn-regular.otf') format('opentype'); }
   #loading { position: absolute; inset: 0; overflow: hidden; background: #000; pointer-events: none;
              font-family: 'Heros Condensed', 'Arial Narrow', sans-serif; container-type: size; }
   #loading[hidden] { display: none; }
@@ -43,7 +43,7 @@
                     background: linear-gradient(to top, rgba(0,0,0,.88) 0%, rgba(0,0,0,.35) 30%, rgba(0,0,0,0) 55%),
                                 radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,.55) 100%); }
   #loading .logo { position: absolute; left: 5%; top: 7%; width: 22%; aspect-ratio: 1400 / 1077;
-                   background: url('/app0/hub/logo.png') center / contain no-repeat;
+                   background: url('app0/hub/logo.png') center / contain no-repeat;
                    filter: drop-shadow(0 0.4cqh 1.2cqh rgba(0,0,0,.6)); }
   #loading .box { position: absolute; left: 5%; right: 5%; bottom: 7%; text-align: left; }
   #loading .title { display: none; }
@@ -77,6 +77,30 @@
   #thumbs canvas { width: 160px; height: auto; margin: 0; background: #333; }
   #log { margin: 0; padding: 8px 16px; white-space: pre-wrap; word-break: break-all; }
   .err { color: var(--err); }
+
+  /* Your game files (a static host such as GitHub Pages): the disc image and
+     Title Update 8 the player picks from their own disk, before the engine starts. */
+  #setup { position: fixed; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center;
+           padding: 16px; box-sizing: border-box; background: rgba(0, 0, 0, 0.55); overflow: auto; }
+  #setup[hidden] { display: none; }
+  #setup .card { width: min(560px, 100%); padding: 24px; box-sizing: border-box; border-radius: 10px;
+                 background: rgba(14, 14, 14, 0.94); border: 1px solid #333; box-shadow: 0 12px 40px rgba(0,0,0,.6); }
+  #setup h1 { margin: 0 0 6px; font: 700 26px/1.1 'Heros Condensed', 'Arial Narrow', sans-serif;
+              letter-spacing: .05em; text-transform: uppercase; color: #fff; }
+  #setup p { margin: 0 0 14px; color: #bbb; }
+  #setup .file { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center;
+                 padding: 12px 0; border-top: 1px solid #2a2a2a; }
+  #setup .file b { color: #eee; }
+  #setup .file small { grid-column: 1 / -1; color: var(--dim); overflow-wrap: anywhere; }
+  #setup .file small.ok { color: #9f9; }
+  #setup .file small.warn { color: var(--accent); }
+  #setup .note { margin: 12px 0 0; font-size: 13px; color: var(--dim); }
+  #setup .note.warn { color: var(--accent); }
+  #setup .note.err { color: var(--err); }
+  #setup .actions { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-top: 18px; }
+  #setup a { color: var(--accent); }
+  #setup #play-button { font-size: 15px; padding: 11px 22px; background: var(--accent); color: #111; border-color: var(--accent); }
+  #setup #play-button:disabled { opacity: .4; cursor: default; }
 </style>
 </head>
 <body>
@@ -88,7 +112,7 @@
 <canvas id="canvas" tabindex="-1"></canvas>
 <div id="fps" hidden></div>
 <div id="loading">
-  <div class="art" style="background-image: url('/app0/hub/hero.jpg')"></div>
+  <div class="art" style="background-image: url('app0/hub/hero.jpg')"></div>
   <div class="shade"></div>
   <div class="logo"></div>
   <div class="box">
@@ -111,6 +135,228 @@
   <div id="thumbs"></div>
   <pre id="log"></pre>
 </div>
+<div id="setup" hidden>
+  <div class="card">
+    <h1>Your copy of GTA IV</h1>
+    <p>This page plays GTA IV from your own <b>USA Xbox 360</b> disc. No game files come with it. Pick yours
+       below: they're read from your computer by this page and never uploaded.</p>
+    <div class="file">
+      <b>Disc image (.iso)</b>
+      <button type="button" id="pick-iso">Choose…</button>
+      <small id="iso-state">Grand Theft Auto IV (USA) (En,Fr,De,Es,It).iso, 7,835,492,352 bytes</small>
+    </div>
+    <div class="file">
+      <b>Title Update 8</b>
+      <button type="button" id="pick-tu8">Choose…</button>
+      <small id="tu8-state">TU_1A581VI_000000K000000.0000000000205, 3,715,072 bytes</small>
+    </div>
+    <div class="note" id="setup-note">The first start installs the game into this browser: a few minutes, and
+      about 8 GB of space. After that it starts in seconds.</div>
+    <div class="actions">
+      <a href="check.html" target="_blank" rel="noopener">Check this browser</a>
+      <button type="button" id="play-button" disabled>Play</button>
+    </div>
+  </div>
+</div>
+<input type="file" id="pick-input" hidden>
+<script>
+  // Your game files, on a static host (GitHub Pages and the like): there's no
+  // serve.py there to hand the page the disc, so the player picks their own
+  // disc image and Title Update 8, and sw.js (the service worker) answers the
+  // engine's /iso/gta4.iso and /iso/tu8 from those files. It also makes the
+  // page cross-origin isolated, which the engine's threads need and GitHub
+  // Pages' headers don't allow. Under serve.py this finds the disc on the
+  // server and goes straight on. GameFiles.ready resolves when the engine may start.
+  const GameFiles = (() => {
+    const DISC_SIZE = 7835492352, UPDATE_SIZE = 3715072;
+    const picked = { iso: null, tu8: null };
+    const handles = { iso: null, tu8: null };  // (remembered between visits, where the browser can)
+    const $ = id => document.getElementById(id);
+
+    // (the service worker asks again for the files after the browser restarted it)
+    if (navigator.serviceWorker) {
+      navigator.serviceWorker.addEventListener('message', e => {
+        if (e.data && e.data.type === 'gta4-need-files' && e.ports[0]) e.ports[0].postMessage({ ...picked });
+      });
+    }
+
+    // The file handles, in IndexedDB (Chrome and Edge keep them; the player
+    // allows reading them again with one click).
+    const db = () => new Promise((resolve, reject) => {
+      const open = indexedDB.open('gta4-web-files', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('handles');
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const store = async (mode, run) => {
+      const d = await db();
+      return new Promise((resolve, reject) => {
+        const tx = d.transaction('handles', mode), request = run(tx.objectStore('handles'));
+        tx.oncomplete = () => resolve(request && request.result);
+        tx.onerror = () => reject(tx.error);
+      });
+    };
+    const remember = (key, handle) => store('readwrite', s => s.put(handle, key)).catch(() => {});
+    const recall = key => store('readonly', s => s.get(key)).catch(() => null);
+
+    // Already installed in this browser's storage? (web_startup.cpp puts the
+    // Liberty Recompiled folder at the root of the origin-private file system.)
+    const installed = async () => {
+      try {
+        const root = await navigator.storage.getDirectory();
+        const game = await root.getDirectoryHandle('game');
+        for await (const _ of game.keys()) return true;
+      } catch (e) {}
+      return false;
+    };
+
+    const size = n => n.toLocaleString('en-US');
+    const show = (key, file, rememberedName) => {
+      const state = $(key + '-state'), want = key === 'iso' ? DISC_SIZE : UPDATE_SIZE;
+      if (file) {
+        const right = file.size === want;
+        state.className = right ? 'ok' : 'warn';
+        state.textContent = `${file.name}, ${size(file.size)} bytes` +
+          (right ? '' : key === 'iso'
+            ? ` - the USA disc is ${size(want)} bytes: another edition or a bad rip may not work`
+            : ` - Title Update 8 is ${size(want)} bytes`);
+      } else if (rememberedName) {
+        state.className = '';
+        state.textContent = `${rememberedName} (from last time: Play asks to read it again)`;
+      }
+    };
+
+    const pick = key => new Promise(resolve => {
+      if (window.showOpenFilePicker) {
+        const types = key === 'iso'
+          ? [{ description: 'Xbox 360 disc image', accept: { 'application/octet-stream': ['.iso'] } }] : undefined;
+        window.showOpenFilePicker({ id: 'gta4-' + key, types, excludeAcceptAllOption: false })
+          .then(async ([handle]) => {
+            handles[key] = handle;
+            remember(key, handle);
+            resolve(await handle.getFile());
+          }, () => resolve(null));
+        return;
+      }
+      const input = $('pick-input');
+      input.accept = key === 'iso' ? '.iso' : '';
+      input.value = '';
+      input.onchange = () => resolve(input.files[0] || null);
+      input.click();
+    });
+
+    // Hands the files to the service worker; resolves once it has them.
+    const handOver = () => new Promise(resolve => {
+      const worker = navigator.serviceWorker && navigator.serviceWorker.controller;
+      if (!worker) return resolve();
+      const channel = new MessageChannel();
+      const timer = setTimeout(resolve, 3000);
+      channel.port1.onmessage = () => { clearTimeout(timer); resolve(); };
+      worker.postMessage({ type: 'gta4-files', ...picked }, [channel.port2]);
+    });
+
+    const blocked = (title, message) => {
+      const box = $('setup');
+      box.hidden = false;
+      box.querySelector('h1').textContent = title;
+      box.querySelector('p').textContent = message;
+      box.querySelectorAll('.file, .actions button, #setup-note').forEach(e => e.hidden = true);
+      return new Promise(() => {});
+    };
+
+    async function setUp() {
+      // serve.py (Play GTA IV from a release): the disc is on the server.
+      if (window.crossOriginIsolated && !(navigator.serviceWorker && navigator.serviceWorker.controller)) {
+        const served = await fetch('iso/tu8', { method: 'HEAD', cache: 'no-store' }).then(r => r.ok, () => false);
+        if (served) return;
+      }
+      if (!navigator.serviceWorker) {
+        return blocked("This browser can't run it here",
+          'The page needs a service worker, which this browser only allows on an https:// address. ' +
+          'Use Chrome or Edge on a computer, and open the page over https.');
+      }
+      // The service worker in charge of the page, and the page isolated: one reload the first time.
+      await navigator.serviceWorker.register('sw.js', { scope: './' });
+      await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller || !window.crossOriginIsolated) {
+        if (!sessionStorage.getItem('gta4-sw-reload')) {
+          sessionStorage.setItem('gta4-sw-reload', '1');
+          location.reload();
+          return new Promise(() => {});
+        }
+        return blocked("This browser can't run it here",
+          "The page couldn't turn on cross-origin isolation, which the game's threads need. " +
+          'Use a current Chrome or Edge on a computer (not in a private window), then reload.');
+      }
+      sessionStorage.removeItem('gta4-sw-reload');
+      if (!navigator.gpu) {
+        return blocked("This browser can't run it",
+          'GTA IV here draws with WebGPU, which this browser doesn\'t have. Use a current Chrome or Edge on a computer.');
+      }
+
+      const isInstalled = await installed();
+      handles.iso = await recall('iso');
+      handles.tu8 = await recall('tu8');
+      show('iso', null, handles.iso && handles.iso.name);
+      show('tu8', null, handles.tu8 && handles.tu8.name);
+      const note = $('setup-note'), play = $('play-button');
+      if (isInstalled) {
+        note.className = 'note';
+        note.textContent = 'GTA IV is already installed in this browser: you can play without picking the files again.';
+      } else if (navigator.storage && navigator.storage.estimate) {
+        const { quota = 0, usage = 0 } = await navigator.storage.estimate();
+        if (quota && quota - usage < 8.5e9) {
+          note.className = 'note warn';
+          note.textContent = `The install needs about 8 GB, and this browser lets the page keep about ` +
+            `${((quota - usage) / 1e9).toFixed(1)} GB. Free some disk space if the install fails.`;
+        }
+      }
+      const update = () => {
+        play.disabled = !isInstalled && !((picked.iso || handles.iso) && (picked.tu8 || handles.tu8));
+      };
+      for (const key of ['iso', 'tu8']) {
+        $('pick-' + key).onclick = async () => {
+          const file = await pick(key);
+          if (!file) return;
+          picked[key] = file;
+          show(key, file);
+          update();
+        };
+      }
+      update();
+      $('setup').hidden = false;
+
+      return new Promise(resolve => {
+        play.onclick = async () => {
+          play.disabled = true;
+          // (files remembered from last time: reading them again needs the player's yes, asked by this click)
+          for (const key of ['iso', 'tu8']) {
+            if (picked[key] || !handles[key]) continue;
+            try {
+              if ((await handles[key].queryPermission({ mode: 'read' })) !== 'granted' &&
+                  (await handles[key].requestPermission({ mode: 'read' })) !== 'granted') continue;
+              picked[key] = await handles[key].getFile();
+              show(key, picked[key]);
+            } catch (e) {}
+          }
+          if (!isInstalled && !(picked.iso && picked.tu8)) {
+            note.className = 'note err';
+            note.textContent = 'Pick both files (or allow reading them again) to install the game.';
+            update();
+            return;
+          }
+          // (the install shouldn't be cleared when the browser runs low on space)
+          if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+          await handOver();
+          $('setup').hidden = true;
+          resolve();
+        };
+      });
+    }
+
+    return { ready: setUp() };
+  })();
+</script>
 <script>
   // The loading screen, from the boot messages: starting, installing from the
   // disc (with its progress), loading, and the game starting after the hub's
@@ -158,7 +404,10 @@
     };
     const gb = mib => (mib / 1024).toFixed(1);
     setInterval(() => {
-      if (box.hidden || box.classList.contains('failed')) return void (stall.hidden = true);
+      if (box.hidden || box.classList.contains('failed') || !document.getElementById('setup').hidden) {
+        lastNews = performance.now();
+        return void (stall.hidden = true);
+      }
       // (the game's first frame after Start: the loading screen's done)
       if (waitingForGame >= 0 && Module._rex_web_present_count && Module._rex_web_present_count() > waitingForGame) hide();
       const quiet = (performance.now() - lastNews) / 1000;
@@ -778,7 +1027,8 @@
   // start from that copy instead of each fetching it again, which over a slow
   // or flaky connection took seconds per thread or failed ("Pthread sent an
   // error", "waiting on run dependencies: loading-workers").
-  (() => {
+  // (after the player's game files, on a static host: GameFiles above)
+  GameFiles.ready.then(() => {
     const retried = async (what, url, read) => {
       for (let attempt = 1; ; attempt++) {
         try {
@@ -828,7 +1078,7 @@
       .then(() => run('gameinput.js'))
       .then(() => run('demo.js'))
       .catch(e => Loading.note('ABORT: ' + (e.message || e)));
-  })();
+  }).catch(e => Loading.note('ABORT: ' + (e.message || e)));
 </script>
 </body>
 </html>
