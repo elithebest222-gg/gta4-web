@@ -1,0 +1,77 @@
+# Puts GTA IV on the Web on GitHub Pages: the engine from a release zip
+# (gta4-web-<version>.zip, made by web/scripts/make-release.sh), with this
+# repository's page (index.html, sw.js), laid out by web/scripts/make-pages.sh.
+# No game files: each player picks their own disc image and Title Update 8.
+#
+# Settings > Pages > Source: "GitHub Actions". Then run this from the Actions
+# tab, or publish a release with a gta4-web-*.zip attached.
+name: GitHub Pages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_zip_url:
+        description: "URL of a gta4-web-<version>.zip (empty: this repository's latest release)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            web/scripts
+          sparse-checkout-cone-mode: false
+      - name: Download the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP_URL: ${{ inputs.release_zip_url }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -eu
+          mkdir -p release
+          if [ -n "${ZIP_URL:-}" ]; then
+            curl -fL --retry 4 -o release/gta4-web.zip "$ZIP_URL"
+          else
+            if [ -n "${RELEASE_TAG:-}" ]; then
+              gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" -p 'gta4-web-*.zip' -D release
+            else
+              gh release download -R "$GITHUB_REPOSITORY" -p 'gta4-web-*.zip' -D release || {
+                echo "::error::No gta4-web-*.zip in this repository's latest release. Attach one to a release, or run this workflow with release_zip_url."
+                exit 1
+              }
+            fi
+            mv release/gta4-web-*.zip release/gta4-web.zip
+          fi
+          unzip -q release/gta4-web.zip -d release/unzipped
+          # (the zip holds one folder, gta4-web-<version>)
+          echo "RELEASE_DIR=$(dirname "$(find release/unzipped -path '*/web/build/link/gta4.wasm' | head -1)")/../../.." >> "$GITHUB_ENV"
+      - name: Lay out the site
+        run: bash web/scripts/make-pages.sh "$RELEASE_DIR" site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
