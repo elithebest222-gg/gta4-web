@@ -32,8 +32,8 @@ The same game can be put on GitHub Pages, with no Python and no download for the
 
 To put it up from your fork:
 1. **Settings → Pages → Source: GitHub Actions.**
-2. Attach a `gta4-web-<version>.zip` (from `web/scripts/make-release.sh`, or an upstream release) to a release in your repository, or have its download URL ready.
-3. **Actions → GitHub Pages → Run workflow** (paste the zip's URL there, or leave it empty for your latest release). Publishing a release runs it too.
+2. Get the engine into a `.zip` (any name): a `gta4-web-<version>.zip` release (from `web/scripts/make-release.sh`, or upstream), or just `gta4.wasm`, `gta4.js`, `wgsl/` and `prompts/` from `web/build/link` zipped up. Then either attach it to a release, commit it to the repository, or have its download URL ready.
+3. **Actions → GitHub Pages → Run workflow** (paste the zip's URL there, or leave it empty: it looks on your latest release, then in the repository). Publishing a release, or pushing a commit that adds a zip, runs it too.
 
 The site lands at `https://<you>.github.io/<repository>/`. To build it by hand: `web/scripts/make-pages.sh <repository or unzipped release> <out dir>`, then serve that folder over https. No game files go on the site.
 

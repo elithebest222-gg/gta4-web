@@ -1,19 +1,28 @@
-# Puts GTA IV on the Web on GitHub Pages: the engine from a release zip
-# (gta4-web-<version>.zip, made by web/scripts/make-release.sh), with this
-# repository's page (index.html, sw.js), laid out by web/scripts/make-pages.sh.
-# No game files: each player picks their own disc image and Title Update 8.
+# Puts GTA IV on the Web on GitHub Pages: the engine (gta4.wasm and gta4.js)
+# from a .zip, with this repository's page (index.html, sw.js), laid out by
+# web/scripts/make-pages.sh. No game files: each player picks their own disc
+# image and Title Update 8 on the page.
+#
+# The zip can have any name and any layout, as long as gta4.wasm is in it
+# (a gta4-web-<version> release, or a zip of web/build/link). Looked for in:
+#   1. the URL given when running the workflow by hand,
+#   2. the release that was just published / this repository's latest release,
+#   3. any .zip committed to this repository.
 #
 # Settings > Pages > Source: "GitHub Actions". Then run this from the Actions
-# tab, or publish a release with a gta4-web-*.zip attached.
+# tab, publish a release with the zip attached, or push a commit adding it.
 name: GitHub Pages
 
 on:
   release:
     types: [published]
+  push:
+    branches: [main]
+    paths: ["**.zip", "**.ZIP", "web/scripts/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
     inputs:
       release_zip_url:
-        description: "URL of a gta4-web-<version>.zip (empty: this repository's latest release)"
+        description: "URL of a .zip with the engine in it (empty: look in the latest release, then the repository)"
         required: false
         default: ""
 
@@ -31,36 +40,42 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            web/scripts
-          sparse-checkout-cone-mode: false
-      - name: Download the release
+      - name: Find the engine's zip
         env:
           GH_TOKEN: ${{ github.token }}
           ZIP_URL: ${{ inputs.release_zip_url }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          set -eu
-          mkdir -p release
+          set -u
+          mkdir -p "$RUNNER_TEMP/zips"
+          has_engine() { unzip -l "$1" 2>/dev/null | grep -qE '(^|[ /])gta4\.wasm$'; }
+          found=""
           if [ -n "${ZIP_URL:-}" ]; then
-            curl -fL --retry 4 -o release/gta4-web.zip "$ZIP_URL"
-          else
-            if [ -n "${RELEASE_TAG:-}" ]; then
-              gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" -p 'gta4-web-*.zip' -D release
-            else
-              gh release download -R "$GITHUB_REPOSITORY" -p 'gta4-web-*.zip' -D release || {
-                echo "::error::No gta4-web-*.zip in this repository's latest release. Attach one to a release, or run this workflow with release_zip_url."
-                exit 1
-              }
-            fi
-            mv release/gta4-web-*.zip release/gta4-web.zip
+            curl -fL --retry 4 -o "$RUNNER_TEMP/zips/from-url.zip" "$ZIP_URL" || { echo "::error::Couldn't download $ZIP_URL"; exit 1; }
+            has_engine "$RUNNER_TEMP/zips/from-url.zip" && found="$RUNNER_TEMP/zips/from-url.zip" \
+              || { echo "::error::The zip at that URL has no gta4.wasm in it (GitHub's 'Source code' zip has no engine)."; exit 1; }
           fi
-          unzip -q release/gta4-web.zip -d release/unzipped
-          # (the zip holds one folder, gta4-web-<version>)
-          echo "RELEASE_DIR=$(dirname "$(find release/unzipped -path '*/web/build/link/gta4.wasm' | head -1)")/../../.." >> "$GITHUB_ENV"
+          if [ -z "$found" ]; then
+            gh release download ${RELEASE_TAG:+"$RELEASE_TAG"} -R "$GITHUB_REPOSITORY" -p '*.zip' -p '*.ZIP' \
+              -D "$RUNNER_TEMP/zips/release" 2>/dev/null || true
+            for z in "$RUNNER_TEMP"/zips/release/*; do
+              [ -f "$z" ] && has_engine "$z" && { found="$z"; break; }
+            done
+          fi
+          if [ -z "$found" ]; then
+            while IFS= read -r z; do
+              has_engine "$z" && { found="$z"; break; }
+            done < <(git ls-files -- '*.zip' '*.ZIP')
+          fi
+          if [ -z "$found" ]; then
+            echo "::error::No .zip with gta4.wasm in it: not given as release_zip_url, not on the latest release, not in the repository. Add one (any name) and run this again."
+            exit 1
+          fi
+          echo "engine zip: $found"
+          unzip -q "$found" -d "$RUNNER_TEMP/engine"
+          echo "ENGINE_DIR=$RUNNER_TEMP/engine" >> "$GITHUB_ENV"
       - name: Lay out the site
-        run: bash web/scripts/make-pages.sh "$RELEASE_DIR" site
+        run: bash web/scripts/make-pages.sh "$ENGINE_DIR" site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
